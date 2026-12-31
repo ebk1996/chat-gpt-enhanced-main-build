@@ -18,8 +18,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Check Pages preparation script syntax
+        run: node --check scripts/prepare-cloudflare-pages.mjs
       - name: Validate manifest and prepare clean Pages artifact
-        run: node scripts/prepare-cloudflare-pages.mjs
+        run: node scripts/prepare-cloudflare-pages.mjs 2>&1 | tee pages-validation.log
+      - name: Upload validation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatbee-pages-validation-log
+          path: pages-validation.log
+          if-no-files-found: ignore
+          retention-days: 1
       - name: Preserve validated deployment directory
         uses: actions/upload-artifact@v4
         with:
