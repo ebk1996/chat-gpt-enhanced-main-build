@@ -1,0 +1,42 @@
+name: Deploy to Cloudflare Pages
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages-nova-chatbee-ai-production
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Test
+        run: npm test -- --watchAll=false
+        env:
+          CI: true
+      - name: Build
+        run: npm run build
+      - name: Deploy Pages
+        run: npx wrangler pages deploy . --project-name nova-chatbee-ai --branch main
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Attach custom domain
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          response=$(curl -fsS -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/pages/projects/nova-chatbee-ai/domains" \\
+            -H "Authorization: Bearer $CF_API_TOKEN" -H "Content-Type: application/json" \\
+            --data '{"name":"chatbee-ai.apps.novacode.win"}' || true)
+          echo "$response" | jq -e '.success == true or ([.errors[]?.code] | any(. == 8000000))' >/dev/null || echo "Domain attachment may already exist; verify in Cloudflare Pages."
