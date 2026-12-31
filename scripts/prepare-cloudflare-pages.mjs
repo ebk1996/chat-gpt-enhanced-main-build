@@ -64,20 +64,31 @@ for (const asset of required) {
 }
 
 fs.rmSync(output, { recursive: true, force: true });
-fs.mkdirSync(output, { recursive: true });
-fs.cpSync(root, output, {
-  recursive: true,
-  filter(source) {
-    const relative = path.relative(root, source).split(path.sep).join("/");
-    if (!relative) return true;
-    if (relative === "dist" || relative.startsWith("dist/")) return false;
-    if (relative === ".git" || relative.startsWith(".git/")) return false;
-    if (relative === ".github" || relative.startsWith(".github/")) return false;
-    if (relative.endsWith(".map")) return false;
-    if (["DEPLOYMENT.md", "README.md", "LICENSE"].includes(relative)) return false;
-    return true;
-  },
-});
+function shouldPublish(relative) {
+  const normalized = relative.split(path.sep).join("/");
+  if (!normalized) return true;
+  if (normalized === "dist" || normalized.startsWith("dist/")) return false;
+  if (normalized === ".git" || normalized.startsWith(".git/")) return false;
+  if (normalized === ".github" || normalized.startsWith(".github/")) return false;
+  if (normalized.endsWith(".map")) return false;
+  if (["DEPLOYMENT.md", "README.md", "LICENSE"].includes(normalized)) return false;
+  return true;
+}
+function copyPublishedTree(source, destination, relative = "") {
+  fs.mkdirSync(destination, { recursive: true });
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    const childRelative = relative ? path.join(relative, entry.name) : entry.name;
+    if (!shouldPublish(childRelative)) continue;
+    const from = path.join(source, entry.name);
+    const to = path.join(destination, entry.name);
+    if (entry.isDirectory()) {
+      copyPublishedTree(from, to, childRelative);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(from, to);
+    }
+  }
+}
+copyPublishedTree(root, output);
 
 const published = path.join(output, "index.html");
 if (!fs.existsSync(published) || fs.statSync(published).size === 0) fail("dist/index.html was not produced");
