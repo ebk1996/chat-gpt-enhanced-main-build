@@ -1,9 +1,5 @@
 name: Deploy ChatBee AI static frontend
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main, deploy/cloudflare-pages]
   workflow_dispatch:
 permissions:
   contents: read
