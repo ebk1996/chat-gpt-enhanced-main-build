@@ -1,44 +1,76 @@
 name: Deploy ChatBee AI static frontend
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: pages-nova-chatbee-ai-production
+  group: pages-nova-chatbee-ai-${{ github.event_name == 'pull_request' && 'validation' || 'production' }}
   cancel-in-progress: true
 jobs:
-  deploy:
+  validate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Verify prebuilt entrypoint and manifest assets
+        shell: bash
         run: |
           set -euo pipefail
           test -s index.html
           test -s asset-manifest.json
-          jq -r '.files[]' asset-manifest.json | while read -r asset; do test -f "${asset#/}" || { echo "Missing asset: $asset"; exit 1; }; done
+          jq -e '.files | type == "object" and length > 0' asset-manifest.json >/dev/null
+          while IFS= read -r asset; do
+            asset="${asset#/}"
+            test -s "$asset" || { echo "Missing or empty asset: $asset"; exit 1; }
+          done < <(jq -r '.files[]' asset-manifest.json)
+          # Reject accidental source-map publication from this prebuilt bundle.
+          if find . -type f -name '*.map' -not -path './.git/*' | grep -q .; then
+            echo "Source maps are present; review before publishing."
+            exit 1
+          fi
+  deploy:
+    needs: validate
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
       - name: Install Wrangler
         run: npm install --global wrangler@4
-      - name: Create Pages project if needed
+      - name: Create Pages project if absent
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: wrangler pages project create nova-chatbee-ai --production-branch main || echo "Pages project already exists; continuing."
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          if ! curl -fsS "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/nova-chatbee-ai" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" | jq -e '.success == true' >/dev/null; then
+            wrangler pages project create nova-chatbee-ai --production-branch main
+          fi
       - name: Deploy static assets
         run: wrangler pages deploy . --project-name nova-chatbee-ai --branch main
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Attach custom domain
+      - name: Attach custom domain if absent
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          payload=$(jq -n --arg name "chatbee-ai.apps.novacode.win" '{name:$name}')
-          curl -fsS -X POST "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/pages/projects/nova-chatbee-ai/domains" -H "Authorization: Bearer $CF_API_TOKEN" -H "Content-Type: application/json" --data "$payload" | jq -e '.success == true'
+          host="chatbee-ai.apps.novacode.win"
+          endpoint="https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/pages/projects/nova-chatbee-ai/domains"
+          if ! curl -fsS "$endpoint" -H "Authorization: Bearer $CF_API_TOKEN" | jq -e --arg host "$host" '.result | any(.name == $host)' >/dev/null; then
+            payload=$(jq -n --arg name "$host" '{name:$name}')
+            curl -fsS -X POST "$endpoint" \
+              -H "Authorization: Bearer $CF_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              --data "$payload" | jq -e '.success == true'
+          fi
