@@ -26,17 +26,31 @@ jobs:
             asset="${asset#/}"
             test -s "$asset" || { echo "Missing or empty asset: $asset"; exit 1; }
           done < <(jq -r '.files[]' asset-manifest.json)
-          # Reject accidental source-map publication from this prebuilt bundle.
-          if find . -type f -name '*.map' -not -path './.git/*' | grep -q .; then
-            echo "Source maps are present; review before publishing."
+          # The source maps are validated above but deliberately excluded from publication.
+          mkdir -p dist
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='dist/' --exclude='*.map' --exclude='DEPLOYMENT.md' --exclude='README.md' --exclude='LICENSE' ./ dist/
+          test -s dist/index.html
+          test -s dist/static/js/main.79fa24d5.js
+          if find dist -type f -name '*.map' | grep -q .; then
+            echo "A source map would be published; refusing release."
             exit 1
           fi
+      - name: Preserve validated deployment directory
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatbee-static-site
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
   deploy:
     needs: validate
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: chatbee-static-site
+          path: dist/
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -54,8 +68,8 @@ jobs:
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" | jq -e '.success == true' >/dev/null; then
             wrangler pages project create nova-chatbee-ai --production-branch main
           fi
-      - name: Deploy static assets
-        run: wrangler pages deploy . --project-name nova-chatbee-ai --branch main
+      - name: Deploy validated static assets
+        run: wrangler pages deploy dist --project-name nova-chatbee-ai --branch main
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
