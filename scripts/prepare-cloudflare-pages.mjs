@@ -30,8 +30,8 @@ if (!manifest.files || typeof manifest.files !== "object" || Array.isArray(manif
 const sourceAssets = new Set();
 for (const [name, rawPath] of Object.entries(manifest.files)) {
   if (typeof rawPath !== "string" || !rawPath.trim()) fail(`manifest entry ${name} has no asset path`);
-  if (/^(?:https?:)?\\/\\//i.test(rawPath)) continue;
-  const relative = rawPath.replace(/^\\/+/, "");
+  if (rawPath.startsWith("https://") || rawPath.startsWith("http://") || rawPath.startsWith("//")) continue;
+  const relative = rawPath.startsWith("/") ? rawPath.slice(1) : rawPath;
   const resolved = path.resolve(root, relative);
   if (!resolved.startsWith(root + path.sep)) fail(`manifest entry ${name} escapes the repository`);
   if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile() || fs.statSync(resolved).size === 0) {
@@ -42,7 +42,8 @@ for (const [name, rawPath] of Object.entries(manifest.files)) {
 
 for (const entry of manifest.entrypoints || []) {
   if (typeof entry !== "string" || !entry.trim()) fail("manifest contains an invalid entrypoint");
-  const resolved = path.resolve(root, entry.replace(/^\\/+/, ""));
+  const entryPath = entry.startsWith("/") ? entry.slice(1) : entry;
+  const resolved = path.resolve(root, entryPath);
   if (!resolved.startsWith(root + path.sep) || !fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
     fail(`entrypoint is missing: ${entry}`);
   }
