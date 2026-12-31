@@ -1,6 +1,6 @@
 # Deployment guide
 
-This repository contains a prebuilt static ChatBee AI frontend (root `index.html`, asset manifest, CSS/JS and worker assets). It can be hosted on Cloudflare Pages, but its configured API/auth origin must be verified before public release.
+This repository contains a prebuilt static ChatBee AI frontend (root `index.html`, asset manifest, CSS/JS and worker assets). The Cloudflare Pages build runs in browser-only BYOK mode; account-backed server features are provided by the separate Express source repository.
 
 ## Proposed Pages project and hostname
 - Project: `nova-chatbee-ai`
@@ -9,6 +9,7 @@ This repository contains a prebuilt static ChatBee AI frontend (root `index.html
 
 ## Release checks
 - Confirm all files referenced by `index.html` and `asset-manifest.json` are present.
+- Confirm the static build does not set `window.AUTH_PROVIDER`; this keeps account/session polling disabled when the Express API is not deployed.
 - Verify worker asset paths and browser console/network behavior.
 - Review the configured authentication provider and API endpoints; do not expose API secrets in the client bundle.
 - Run a production smoke test against the intended backend before attaching the custom domain.
@@ -23,4 +24,4 @@ The GitHub Actions workflow validates every manifest asset and entrypoint, prepa
 
 Configure the repository Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` with a token scoped to Pages project deployment and custom-domain management. The deploy job is intentionally skipped for pull requests; PRs validate and package only.
 
-The checked-in frontend currently sets `window.AUTH_PROVIDER="local"`. A static Pages deployment alone does not provide the Express `/chatapi/*` backend, database, session, sync or provider-proxy routes. Those server capabilities must be deployed separately before describing the hosted service as a complete multi-user ChatBee service. Users can still use any browser-only BYO-key flow that the frontend supports, but do not publish a claim that server-backed authentication or chat sync is available until the backend is connected and smoke-tested.
+The static Pages artifact intentionally does not set `window.AUTH_PROVIDER`, so it runs browser-only BYOK mode and does not start Express-backed session or Yjs sync polling. The original Express `/chatapi/*` routes, account sessions, cloud sync, share links and server-side provider proxies remain available in the separate self-hosted edition in `chatbee_ai`; deploy that API separately before enabling server-backed authentication or synchronization.
