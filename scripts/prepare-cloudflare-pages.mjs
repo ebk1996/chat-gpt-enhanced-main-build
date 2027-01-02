@@ -15,7 +15,7 @@ if (!fs.existsSync(indexPath) || !fs.statSync(indexPath).isFile() || fs.statSync
   fail("root index.html is missing or empty");
 }
 if (!fs.existsSync(manifestPath)) fail("asset-manifest.json is missing");
-if (/<script[^>]*>\\s*window\\.AUTH_PROVIDER\\s*=/.test(fs.readFileSync(indexPath, "utf8"))) fail("static Pages mode must not enable server-backed AUTH_PROVIDER sessions without the Express API");
+if (!/<script>window\\.AUTH_PROVIDER="local"<\\/script>/.test(fs.readFileSync(indexPath, "utf8"))) fail("Pages frontend must enable the same-origin local ChatBee API provider");
 
 let manifest;
 try {
