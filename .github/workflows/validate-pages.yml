@@ -1,0 +1,27 @@
+name: Validate ChatBee Pages artifact
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate-pages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Validate manifest, runtime assets, and same-origin API bootstrap
+        run: node scripts/prepare-cloudflare-pages.mjs
+      - name: Verify publishable frontend
+        run: |
+          test -s dist/index.html
+          grep -q 'window.AUTH_PROVIDER="local"' dist/index.html
+          test -s dist/static/js/main.79fa24d5.js
+          test -s dist/static/css/main.4ef16cb2.css
