@@ -1,27 +1,25 @@
-# Deployment guide
+# ChatBee Cloudflare Pages frontend
 
-This repository contains a prebuilt static ChatBee AI frontend (root `index.html`, asset manifest, CSS/JS and worker assets). The Cloudflare Pages build runs in browser-only BYOK mode; account-backed server features are provided by the separate Express source repository.
+This repository contains the prebuilt React frontend. The production application uses the canonical URL:
 
-## Proposed Pages project and hostname
-- Project: `nova-chatbee-ai`
-- Hostname: `chatbee-ai.apps.novacode.win`
-- Build output: repository root (prebuilt assets)
+https://chatbee-ai.apps.novacode.win/
 
-## Release checks
-- Confirm all files referenced by `index.html` and `asset-manifest.json` are present.
-- Confirm the static build does not set `window.AUTH_PROVIDER`; this keeps account/session polling disabled when the Express API is not deployed.
-- Verify worker asset paths and browser console/network behavior.
-- Review the configured authentication provider and API endpoints; do not expose API secrets in the client bundle.
-- Run a production smoke test against the intended backend before attaching the custom domain.
+## Same-origin application architecture
 
-## GitHub Actions secrets
-`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_ZONE_ID`.
+- Cloudflare Pages serves the frontend and static assets.
+- The Cloudflare Worker deployed from `ebk1996/chatbee_ai` handles only `/chatapi/*` requests on the same hostname and forwards them to the Express Container.
+- The HTML shell sets `window.AUTH_PROVIDER="local"` before the React bundle loads. This enables the app's login/session and sync flows against the same-origin API route.
+- Do not remove the provider bootstrap or revert the site to browser-only mode while the API Worker is active.
 
+The static Pages site is not the API server. A Pages-only deployment without the `/chatapi/*` Worker leaves login, sessions, chat sync, sharing, and health checks unavailable.
 
-## Automated release
+## Release validation
 
-The GitHub Actions workflow validates every manifest asset and entrypoint, prepares a clean `dist/` directory with Node.js, excludes source maps and repository-only files, and uploads a one-day deployment artifact. The central [NOVA Fleet companion deployment workflow](https://github.com/ebk1996/nova-fleet/blob/main/.github/workflows/deploy-nova-companions.yml) deploys the validated artifact to the `nova-chatbee-ai` Cloudflare Pages project and attaches `chatbee-ai.apps.novacode.win` using the shared NOVA Cloudflare credentials.
+- Validate every manifest asset and entrypoint.
+- Require the exact local provider bootstrap in `index.html`.
+- Confirm the root frontend and its static assets load.
+- Confirm the backend Worker is deployed and `https://chatbee-ai.apps.novacode.win/chatapi/health` returns `{"status":"ok"}` before enabling the frontend provider bootstrap in production.
 
-Configure the repository Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` with a token scoped to Pages project deployment and custom-domain management. This repository contains the static frontend and packaging validation only. The canonical production release path is the NOVA Fleet companion deployment workflow, which validates and deploys the selected source branch using the shared Cloudflare credentials.
+## Deployment ownership
 
-The static Pages artifact intentionally does not set `window.AUTH_PROVIDER`, so it runs browser-only BYOK mode and does not start Express-backed session or Yjs sync polling. The original Express `/chatapi/*` routes, account sessions, cloud sync, share links and server-side provider proxies remain available in the separate self-hosted edition in `chatbee_ai`; deploy that API separately before enabling server-backed authentication or synchronization.
+The canonical Cloudflare Pages project is `nova-chatbee-ai`. The central NOVA Fleet companion deployment workflow publishes this prebuilt artifact. The backend Worker/Container is managed separately in `ebk1996/chatbee_ai`. Keep both deployments on the same canonical hostname and preserve the `/chatapi/*` Worker route.
